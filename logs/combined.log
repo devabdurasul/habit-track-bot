@@ -6,3 +6,7 @@
 2026-01-22 15:31:22 [info]: Bot @DayMarkBot is running!
 2026-01-22 15:34:31 [info]: New activity recorded for user 1: "ping pong"
 2026-01-22 15:34:32 [info]: Activity recorded: @aisoqov - "ping pong"
+2026-01-22 15:57:08 [info]: Received SIGINT. Shutting down gracefully...
+2026-01-22 15:57:08 [info]: Received SIGINT. Shutting down gracefully...
+2026-01-22 15:57:08 [info]: Bot stopped
+2026-01-22 15:57:08 [info]: Database disconnected
