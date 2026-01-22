@@ -1,0 +1,96 @@
+// Prisma schema for Habit Track Bot
+// Database design for tracking daily activities, penalties, and payments
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Telegram groups where the bot operates
+model Group {
+  id          Int      @id @default(autoincrement())
+  telegramId  BigInt   @unique @map("telegram_id") // Telegram chat ID
+  name        String   // Group name
+  timezone    String   @default("Asia/Dushanbe") // Timezone for cron jobs
+  createdAt   DateTime @default(now()) @map("created_at")
+  startDate   DateTime @default(now()) @map("start_date") // Day 1 for the group
+
+  // Relations
+  users        User[]
+  activityLogs ActivityLog[]
+
+  @@map("groups")
+}
+
+// Telegram users participating in habit tracking
+model User {
+  id           Int      @id @default(autoincrement())
+  telegramId   BigInt   @map("telegram_id") // Telegram user ID
+  username     String?  // Telegram username (optional, can be null)
+  firstName    String   @map("first_name") // First name
+  lastName     String?  @map("last_name") // Last name (optional)
+  groupId      Int      @map("group_id")
+  joinedAt     DateTime @default(now()) @map("joined_at")
+
+  // Relations
+  group        Group        @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  activityLogs ActivityLog[]
+  penalties    Penalty[]
+  payments     Payment[]
+
+  // Unique constraint: one user per group
+  @@unique([telegramId, groupId])
+  @@map("users")
+}
+
+// Daily activity logs - one per user per day
+model ActivityLog {
+  id           Int      @id @default(autoincrement())
+  userId       Int      @map("user_id")
+  groupId      Int      @map("group_id")
+  activityText String   @map("activity_text") // Free text as user typed it
+  date         DateTime @db.Date // Date only, no time component
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  // One activity per user per day per group
+  @@unique([userId, groupId, date])
+  @@map("activity_logs")
+}
+
+// Penalty records for missed days
+model Penalty {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  amount    Decimal  @db.Decimal(10, 2) // Amount in TJS
+  date      DateTime @db.Date // Date when penalty was issued
+  reason    String?  // Optional reason
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("penalties")
+}
+
+// Payment records for penalty payments
+model Payment {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  amount    Decimal  @db.Decimal(10, 2) // Amount paid in TJS
+  date      DateTime @default(now()) // Payment date with time
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("payments")
+}

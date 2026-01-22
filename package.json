@@ -1,0 +1,30 @@
+{
+  "name": "habit-track-bot",
+  "version": "1.0.0",
+  "description": "Telegram group bot for daily habit tracking",
+  "main": "dist/bot.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/bot.js",
+    "dev": "ts-node src/bot.ts",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "db:migrate": "prisma migrate dev",
+    "db:studio": "prisma studio"
+  },
+  "dependencies": {
+    "grammy": "^1.21.1",
+    "@prisma/client": "^5.10.2",
+    "node-cron": "^3.0.3",
+    "dotenv": "^16.4.5",
+    "winston": "^3.11.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.3",
+    "ts-node": "^10.9.2",
+    "prisma": "^5.10.2",
+    "@types/node": "^20.11.24",
+    "@types/node-cron": "^3.0.11"
+  },
+  "private": true
+}
