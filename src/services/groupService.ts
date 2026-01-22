@@ -59,7 +59,18 @@ export async function getAllGroups() {
  */
 export function calculateDayNumber(startDate: Date): number {
   const now = new Date();
-  const diffTime = now.getTime() - startDate.getTime();
+  const start = new Date(startDate);
+
+  // Reset time components to compare dates only
+  now.setHours(0, 0, 0, 0);
+  start.setHours(0, 0, 0, 0);
+
+  const diffTime = now.getTime() - start.getTime();
   const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-  return diffDays + 1; // Day 1 is the first day
+
+  // If START_DAY_OFFSET is set, use it as the starting day number
+  // e.g., if START_DAY_OFFSET=506 and group was created today, today is day 506
+  const startDayOffset = parseInt(process.env.START_DAY_OFFSET || '1', 10);
+
+  return diffDays + startDayOffset;
 }
