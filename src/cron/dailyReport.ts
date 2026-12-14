@@ -19,6 +19,7 @@ import {
 } from '../services/reportService';
 import { addDays, dateInTz, getTodayDate, hourInTz, isoDate } from '../utils/dates';
 import { escapeHtml } from '../utils/html';
+import { LOG_BUTTON, REMINDER_MARK } from '../commands/menu';
 
 const PROCESS_START = new Date();
 const REMINDER_HOUR = Number(process.env.REMINDER_HOUR ?? 21);
@@ -98,9 +99,9 @@ export async function sendReminders(bot: Bot) {
 
         await bot.api.sendMessage(
           group.telegramId.toString(),
-          `⏰ <b>${24 - REMINDER_HOUR}h left today.</b> Not logged yet:\n${mentions.join(', ')}\n\n` +
-            `Log with /done &lt;activity&gt;, or /pause if you're away.`,
-          { parse_mode: 'HTML' }
+          `${REMINDER_MARK} <b>${24 - REMINDER_HOUR}h left today.</b> Not logged yet:\n${mentions.join(', ')}\n\n` +
+            `Reply to this message with what you did, tap the button, or /pause if you're away.`,
+          { parse_mode: 'HTML', reply_markup: LOG_BUTTON }
         );
 
         logger.info(`⏰ Reminder sent to group: ${group.name} (${users.length})`);

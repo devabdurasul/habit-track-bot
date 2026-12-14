@@ -1,4 +1,5 @@
-export { doneCommand } from './done';
+export { doneCommand, undoCommand } from './done';
+export { menuCommand, onButton, isReplyToReminder, replyLog, REMINDER_MARK, LOG_BUTTON } from './menu';
 export { payCommand } from './pay';
 export { statsCommand } from './stats';
 export { debtsCommand } from './debts';

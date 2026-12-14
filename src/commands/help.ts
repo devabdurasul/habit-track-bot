@@ -8,7 +8,9 @@ import { handle } from './context';
 
 /** Shown in Telegram's command menu */
 export const COMMAND_MENU = [
-  { command: 'done', description: "Log today's activity" },
+  { command: 'done', description: "Log an activity (adds to today)" },
+  { command: 'menu', description: 'Show the buttons' },
+  { command: 'undo', description: 'Remove your last activity today' },
   { command: 'stats', description: 'Your streak, stats and debt' },
   { command: 'debts', description: 'Who owes what' },
   { command: 'pay', description: 'Record a penalty payment' },
@@ -30,8 +32,12 @@ export const helpCommand = handle('help', async (ctx: Context) => {
 This bot helps your group track daily activities and habits.
 
 <b>📝 Every day:</b>
-<b>/done &lt;activity&gt;</b> — log today's activity (also works as a photo caption)
-<i>Examples:</i> /done push ups 10, /done running 5km
+<b>/done &lt;activity&gt;</b> — log an activity; each one adds to your day
+<i>Examples:</i> /done push ups 10, then later /done running 5km
+<b>/done</b> on its own — pick from your recent activities
+<b>/undo</b> — remove the last one you added today
+<b>/menu</b> — all of this as buttons
+Also works as a photo caption, or by replying to the evening reminder.
 
 <b>📊 Progress:</b>
 <b>/stats</b> — your streak, completion and debt
@@ -47,7 +53,7 @@ This bot helps your group track daily activities and habits.
 <b>⚙️ /settings</b> — penalty, timezone and day number (admins can change them)
 
 <b>📋 Rules:</b>
-• One activity per day (update with new /done)
+• Log at least one activity a day; add as many as you like
 • Reminder at ${reminderHour}:00 for anyone who hasn't logged
 • Report at midnight for the day that just ended, weekly summary on Sunday
 • Miss a day = ${getPenaltyAmount(group)} TJS penalty
