@@ -6,13 +6,9 @@
 import prisma from '../prisma/client';
 import logger from '../utils/logger';
 
-/**
- * Get today's date at midnight (date only, no time)
- */
-export function getTodayDate(): Date {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-}
+import { getTodayDate } from '../utils/dates';
+
+export { getTodayDate };
 
 /**
  * Record or update user activity for today

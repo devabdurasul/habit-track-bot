@@ -8,6 +8,7 @@ import { Bot } from 'grammy';
 import logger from '../utils/logger';
 import { getAllGroups } from '../services/groupService';
 import { generateDailyReport, formatReportMessage } from '../services/reportService';
+import { addDays, getTodayDate } from '../utils/dates';
 
 /**
  * Initialize the daily report cron job
@@ -29,48 +30,37 @@ export function initDailyReportCron(bot: Bot) {
 }
 
 /**
- * Generate and send reports to all active groups
+ * Generate and send reports to all active groups.
+ * Each group gets a report for every day since its last one, so a day
+ * the bot missed (down at 23:59) is caught up. On startup pass
+ * includeToday = false: today isn't over yet.
  */
-export async function sendDailyReports(bot: Bot) {
+export async function sendDailyReports(bot: Bot, includeToday = true) {
   try {
-    // Get all groups
     const groups = await getAllGroups();
-
-    if (groups.length === 0) {
-      logger.info('No groups found, skipping daily reports');
-      return;
-    }
-
-    logger.info(`Generating reports for ${groups.length} group(s)...`);
+    const today = getTodayDate();
+    const lastDay = includeToday ? today : addDays(today, -1);
 
     for (const group of groups) {
-      try {
-        // Skip groups with no users
-        if (group.users.length === 0) {
-          logger.debug(`Skipping group ${group.name} - no users`);
-          continue;
+      // A group that has never been reported starts from today
+      let date = group.lastReportDate ? addDays(group.lastReportDate, 1) : today;
+
+      for (; date <= lastDay; date = addDays(date, 1)) {
+        try {
+          // Past days with no activity at all are skipped, not penalised
+          const reportData = await generateDailyReport(group.id, date, date < today);
+
+          if (!reportData) continue;
+
+          await bot.api.sendMessage(group.telegramId.toString(), formatReportMessage(reportData), {
+            parse_mode: 'HTML',
+          });
+
+          logger.info(`✅ Report for ${date.toISOString().slice(0, 10)} sent to group: ${group.name}`);
+        } catch (groupError) {
+          // Log error but continue with other days and groups
+          logger.error(`Failed to send report to group ${group.name}:`, groupError);
         }
-
-        // Generate report data
-        const reportData = await generateDailyReport(group.id);
-
-        if (!reportData) {
-          logger.warn(`Could not generate report for group ${group.name}`);
-          continue;
-        }
-
-        // Format the message
-        const message = formatReportMessage(reportData);
-
-        // Send to the group
-        await bot.api.sendMessage(group.telegramId.toString(), message, {
-          parse_mode: 'HTML',
-        });
-
-        logger.info(`✅ Daily report sent to group: ${group.name}`);
-      } catch (groupError) {
-        // Log error but continue with other groups
-        logger.error(`Failed to send report to group ${group.name}:`, groupError);
       }
     }
 

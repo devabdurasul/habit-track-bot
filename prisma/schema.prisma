@@ -18,6 +18,7 @@ model Group {
   timezone    String   @default("Asia/Dushanbe") // Timezone for cron jobs
   createdAt   DateTime @default(now()) @map("created_at")
   startDate   DateTime @default(now()) @map("start_date") // Day 1 for the group
+  lastReportDate DateTime? @map("last_report_date") @db.Date // Last day a report ran (and penalties were issued)
 
   // Relations
   users        User[]

@@ -10,3 +10,7 @@ yarn-error.log*
 
 .vscode/*
 /logs/
+
+.env
+/dist/
+.DS_Store
