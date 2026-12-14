@@ -16,6 +16,11 @@ import logger from './utils/logger';
 import prisma from './prisma/client';
 import {
   doneCommand,
+  undoCommand,
+  menuCommand,
+  onButton,
+  isReplyToReminder,
+  replyLog,
   payCommand,
   statsCommand,
   debtsCommand,
@@ -53,6 +58,8 @@ bot.use(async (ctx, next) => {
  * Register command handlers
  */
 bot.command('done', doneCommand);
+bot.command('undo', undoCommand);
+bot.command('menu', menuCommand);
 bot.command('pay', payCommand);
 bot.command('stats', statsCommand);
 bot.command('debts', debtsCommand);
@@ -66,6 +73,12 @@ bot.command('start', helpCommand); // /start shows help in groups
 
 // A photo (or other media) captioned "/done ..." counts too
 bot.on('message:caption').filter(ctx => /^\/done(@\w+)?(\s|$)/i.test(ctx.message.caption), doneCommand);
+
+// Button taps from /menu, quick picks and the reminder
+bot.on('callback_query:data', onButton);
+
+// Replying to the reminder with plain text logs it
+bot.on('message:text').filter(isReplyToReminder, replyLog);
 
 /**
  * Someone who leaves the Telegram group stops being tracked.

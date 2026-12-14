@@ -8,7 +8,13 @@
 import assert from 'node:assert';
 import prisma from './prisma/client';
 import { formatWeeklySummary, generateDailyReport, getUsersToRemind } from './services/reportService';
-import { computeStreaks, recordActivity } from './services/activityService';
+import {
+  computeStreaks,
+  formatActivity,
+  getRecentActivities,
+  recordActivity,
+  undoLastActivity,
+} from './services/activityService';
 import { calculateDayNumber } from './services/groupService';
 import { getGroupDebts, recordPayment } from './services/penaltyService';
 import { addDays, dateInTz, getTodayDate, hourInTz } from './utils/dates';
@@ -44,15 +50,25 @@ async function main() {
   await user('C', new Date()); // joined after d1: not penalised for it
   await user('P', day(-5), { pausedUntil: today }); // paused through today
   await user('L', day(-5), { active: false }); // left
-  assert.equal((await recordActivity(a.id, group.id, 'run', d1)).created, true);
-  assert.equal((await recordActivity(a.id, group.id, 'run 5km', d1)).created, false);
+  // A second /done adds to the day; undo takes the last one off again
+  assert.equal((await recordActivity(a.id, group.id, 'push ups', d1)).created, true);
+  assert.deepEqual(await recordActivity(a.id, group.id, 'typo', d1), { created: false, text: 'push ups\ntypo' });
+  assert.deepEqual(await undoLastActivity(a.id, group.id, d1), { removed: 'typo', remaining: 'push ups' });
+  await recordActivity(a.id, group.id, 'run 5km', d1);
+  assert.equal(formatActivity('push ups\nrun 5km'), 'push ups · run 5km');
+  assert.deepEqual(await getRecentActivities(a.id), ['run 5km', 'push ups']);
+
+  // Undoing a day's only activity empties the day
+  await recordActivity(b.id, group.id, 'oops', d1);
+  assert.deepEqual(await undoLastActivity(b.id, group.id, d1), { removed: 'oops', remaining: '' });
+  assert.equal(await undoLastActivity(b.id, group.id, d1), null);
 
   // Day numbers: START_DAY_OFFSET by default, the group's own offset when set
   assert.equal(calculateDayNumber(group, d1), 4);
   assert.equal(calculateDayNumber({ ...group, dayOffset: 500 }, d1), 503);
 
   const report = await generateDailyReport(group.id, d1, true);
-  assert.deepEqual(report?.activeUsers, [{ displayName: 'A', activityText: 'run 5km' }]);
+  assert.deepEqual(report?.activeUsers, [{ displayName: 'A', activityText: 'push ups · run 5km' }]);
   assert.deepEqual(report?.missedUsers.map(u => u.displayName), ['B']);
   assert.deepEqual(report?.pausedUsers, ['P']);
   assert.equal(report?.dayNumber, 4);

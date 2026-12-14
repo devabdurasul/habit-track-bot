@@ -6,7 +6,7 @@
 import { Group } from '@prisma/client';
 import prisma from '../prisma/client';
 import logger from '../utils/logger';
-import { countActivitiesByUser, getActivitiesByDate } from './activityService';
+import { countActivitiesByUser, formatActivity, getActivitiesByDate } from './activityService';
 import { getActiveUsers, getDisplayName } from './userService';
 import { calculateDayNumber, getPenaltyAmount } from './groupService';
 import { addDays, dateInTz, formatDate, getTodayDate, isoDate } from '../utils/dates';
@@ -99,7 +99,7 @@ export async function generateDailyReport(
     dayNumber: calculateDayNumber(group, day),
     activeUsers: users
       .filter(u => activityByUser.has(u.id))
-      .map(u => ({ displayName: getDisplayName(u), activityText: activityByUser.get(u.id)! })),
+      .map(u => ({ displayName: getDisplayName(u), activityText: formatActivity(activityByUser.get(u.id)!) })),
     missedUsers: missed.map(u => ({ displayName: getDisplayName(u), penalty: penaltyAmount })),
     pausedUsers: paused.map(getDisplayName),
   };

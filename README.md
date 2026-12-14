@@ -4,7 +4,8 @@ A Telegram group bot for daily habit/activity tracking with penalties for missed
 
 ## Features
 
-- ✅ **Daily Activity Logging** - `/done`, as text or as a photo caption
+- ✅ **Daily Activity Logging** - `/done` adds to your day; quick-pick buttons, photo captions, or a reply to the reminder
+- 🔘 **Button Menu** - `/menu` shows the commands as buttons
 - 🙋 **Join, Pause, Leave** - `/join`, `/pause 5` for holidays or illness, `/leave`
 - 💰 **Penalty System** - automatic penalty for missed days (default 10 TJS)
 - 💳 **Payments** - `/pay` on the payer's word, group board with `/debts`
@@ -67,7 +68,10 @@ npm start
 
 | Command | Description | Example |
 |---------|-------------|---------|
-| `/done <activity>` | Log your daily activity (joins you if needed) | `/done push ups 10` |
+| `/done <activity>` | Add an activity to today (joins you if needed) | `/done push ups 10` |
+| `/done` | Pick from your recent activities | `/done` |
+| `/undo` | Remove the last activity you added today | `/undo` |
+| `/menu` | Show the commands as buttons | `/menu` |
 | `/stats` | Your streak, completion and balance | `/stats` |
 | `/debts` | Who owes what in the group | `/debts` |
 | `/pay <amount>` | Record a penalty payment | `/pay 50` |
@@ -119,7 +123,7 @@ Missed:
 
 1. Bot works **only in group chats**
 2. You take part once you send `/join` or your first `/done`; `/leave` stops it, and so does leaving the Telegram group
-3. One activity per user per day (can update with new `/done`)
+3. At least one activity a day; each `/done` adds to that day, `/undo` removes the last one
 4. The report for a day is sent at **00:00** (group timezone), right after the day ends
 5. Missing a day = **penalty** (default 10 TJS), unless you are paused
 6. Penalties accumulate until paid; payments are recorded on the payer's word

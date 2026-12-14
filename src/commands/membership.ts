@@ -45,6 +45,22 @@ export const leaveCommand = handle('leave', async (ctx: Context) => {
   logger.info(`User left: ${getDisplayName(member.user)}`);
 });
 
+/** Pause whoever sent the message or tapped the button, from today for `days` days */
+export async function pauseFor(ctx: Context, days: number) {
+  const member = await resolveMember(ctx);
+
+  if (!member) return;
+
+  const pausedUntil = addDays(getTodayDate(member.group.timezone), days - 1);
+  await updateUser(member.user.id, { pausedUntil });
+
+  await ctx.reply(
+    `⏸ <b>${escapeHtml(getDisplayName(member.user))}</b> is paused until ${formatDate(pausedUntil)} (inclusive). ` +
+    `No penalties until then. /resume to come back early.`,
+    { parse_mode: 'HTML' }
+  );
+}
+
 export const pauseCommand = handle('pause', async (ctx: Context) => {
   const args = commandArgs(ctx);
   const days = /^\d+$/.test(args) ? Number(args) : NaN;
@@ -60,18 +76,7 @@ export const pauseCommand = handle('pause', async (ctx: Context) => {
     return;
   }
 
-  const member = await resolveMember(ctx);
-
-  if (!member) return;
-
-  const pausedUntil = addDays(getTodayDate(member.group.timezone), days - 1);
-  await updateUser(member.user.id, { pausedUntil });
-
-  await ctx.reply(
-    `⏸ <b>${escapeHtml(getDisplayName(member.user))}</b> is paused until ${formatDate(pausedUntil)} (inclusive). ` +
-    `No penalties until then. /resume to come back early.`,
-    { parse_mode: 'HTML' }
-  );
+  await pauseFor(ctx, days);
 });
 
 export const resumeCommand = handle('resume', async (ctx: Context) => {
