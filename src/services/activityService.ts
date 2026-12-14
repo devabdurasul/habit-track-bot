@@ -4,101 +4,68 @@
  */
 
 import prisma from '../prisma/client';
-import logger from '../utils/logger';
-
-import { getTodayDate } from '../utils/dates';
-
-export { getTodayDate };
+import { daysBetween } from '../utils/dates';
 
 /**
- * Record or update user activity for today
+ * Record or update a user's activity for a day
  * Only ONE activity per user per day - overwrites if repeated
  */
-export async function recordActivity(
-  userId: number,
-  groupId: number,
-  activityText: string
-): Promise<{ created: boolean; activity: any }> {
-  const today = getTodayDate();
+export async function recordActivity(userId: number, groupId: number, activityText: string, date: Date) {
+  const key = { userId_groupId_date: { userId, groupId, date } };
+  const existing = await prisma.activityLog.findUnique({ where: key });
 
-  try {
-    // Try to find existing activity for today
-    const existing = await prisma.activityLog.findUnique({
-      where: {
-        userId_groupId_date: {
-          userId,
-          groupId,
-          date: today,
-        },
-      },
-    });
+  await prisma.activityLog.upsert({
+    where: key,
+    update: { activityText },
+    create: { userId, groupId, activityText, date },
+  });
 
-    if (existing) {
-      // Update existing activity
-      const updated = await prisma.activityLog.update({
-        where: { id: existing.id },
-        data: { activityText },
-      });
-
-      logger.info(`Activity updated for user ${userId}: "${activityText}"`);
-      return { created: false, activity: updated };
-    } else {
-      // Create new activity
-      const created = await prisma.activityLog.create({
-        data: {
-          userId,
-          groupId,
-          activityText,
-          date: today,
-        },
-      });
-
-      logger.info(`New activity recorded for user ${userId}: "${activityText}"`);
-      return { created: true, activity: created };
-    }
-  } catch (error) {
-    logger.error('Error recording activity:', error);
-    throw error;
-  }
+  return { created: !existing };
 }
 
 /**
  * Get all activities for a specific date in a group
  */
-export async function getActivitiesByDate(groupId: number, date: Date) {
-  return prisma.activityLog.findMany({
-    where: {
-      groupId,
-      date,
-    },
-    include: {
-      user: true,
-    },
-  });
+export function getActivitiesByDate(groupId: number, date: Date) {
+  return prisma.activityLog.findMany({ where: { groupId, date } });
 }
 
-/**
- * Get user's total activity count
- */
-export async function getUserActivityCount(userId: number): Promise<number> {
-  return prisma.activityLog.count({
+/** Every day a user logged, oldest first */
+export async function getUserActivityDates(userId: number): Promise<Date[]> {
+  const logs = await prisma.activityLog.findMany({
     where: { userId },
+    select: { date: true },
+    orderBy: { date: 'asc' },
   });
+  return logs.map(l => l.date);
+}
+
+/** Days logged per user in a group between two dates (inclusive) */
+export async function countActivitiesByUser(groupId: number, from: Date, to: Date): Promise<Map<number, number>> {
+  const rows = await prisma.activityLog.groupBy({
+    by: ['userId'],
+    where: { groupId, date: { gte: from, lte: to } },
+    _count: true,
+  });
+  return new Map(rows.map(r => [r.userId, r._count]));
 }
 
 /**
- * Get user's activity for today
+ * Current and longest run of consecutive days.
+ * The current streak still counts if the last log was yesterday
+ * (today isn't over yet).
  */
-export async function getUserTodayActivity(userId: number, groupId: number) {
-  const today = getTodayDate();
+export function computeStreaks(dates: Date[], today: Date): { current: number; longest: number } {
+  let longest = 0;
+  let run = 0;
+  let prev: Date | null = null;
 
-  return prisma.activityLog.findUnique({
-    where: {
-      userId_groupId_date: {
-        userId,
-        groupId,
-        date: today,
-      },
-    },
-  });
+  for (const date of dates) {
+    run = prev && daysBetween(prev, date) === 1 ? run + 1 : 1;
+    longest = Math.max(longest, run);
+    prev = date;
+  }
+
+  const current = prev && daysBetween(prev, today) <= 1 ? run : 0;
+  return { current, longest };
 }

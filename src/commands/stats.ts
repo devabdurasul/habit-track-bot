@@ -1,81 +1,56 @@
 /**
- * /stats Command Handler
- * Shows user's statistics: total activities and penalty balance
- *
- * Usage: /stats
+ * /stats - the sender's streaks, completion and penalty balance
  */
 
 import { Context } from 'grammy';
-import logger from '../utils/logger';
-import { findOrCreateGroup } from '../services/groupService';
-import { findOrCreateUser, getDisplayName } from '../services/userService';
-import { getUserActivityCount } from '../services/activityService';
-import { getUserTotalPenalties, getUserTotalPayments, getUserDebt } from '../services/penaltyService';
+import { getDisplayName } from '../services/userService';
+import { computeStreaks, getUserActivityDates } from '../services/activityService';
+import { getUserTotalPenalties, getUserTotalPayments } from '../services/penaltyService';
+import { dateInTz, daysBetween, formatDate, getTodayDate } from '../utils/dates';
+import { escapeHtml } from '../utils/html';
+import { handle, resolveMember } from './context';
 
-export async function statsCommand(ctx: Context) {
-  try {
-    // Ignore private chats - bot works only in groups
-    if (ctx.chat?.type === 'private') {
-      await ctx.reply('❌ This bot only works in group chats.');
-      return;
-    }
+export const statsCommand = handle('stats', async (ctx: Context) => {
+  const member = await resolveMember(ctx);
 
-    // Get or create group
-    const chatId = BigInt(ctx.chat!.id);
-    const chatTitle = ctx.chat && 'title' in ctx.chat ? ctx.chat.title : 'Unknown Group';
+  if (!member) return;
 
-    const group = await findOrCreateGroup({
-      telegramId: chatId,
-      name: chatTitle,
-    });
+  const { group, user } = member;
+  const today = getTodayDate(group.timezone);
+  const dates = await getUserActivityDates(user.id);
+  const { current, longest } = computeStreaks(dates, today);
 
-    // Get or create user
-    const from = ctx.from!;
-    const user = await findOrCreateUser({
-      telegramId: BigInt(from.id),
-      username: from.username,
-      firstName: from.first_name,
-      lastName: from.last_name,
-      groupId: group.id,
-    });
+  const thisMonth = dates.filter(
+    d => d.getUTCFullYear() === today.getUTCFullYear() && d.getUTCMonth() === today.getUTCMonth()
+  ).length;
+  const daysTracked = daysBetween(dateInTz(user.joinedAt, group.timezone), today) + 1;
+  const completion = Math.min(100, Math.round((dates.length / daysTracked) * 100));
 
-    // Get user statistics
-    const activityCount = await getUserActivityCount(user.id);
-    const totalPenalties = await getUserTotalPenalties(user.id);
-    const totalPayments = await getUserTotalPayments(user.id);
-    const currentDebt = await getUserDebt(user.id);
+  const totalPenalties = await getUserTotalPenalties(user.id);
+  const totalPayments = await getUserTotalPayments(user.id);
+  const currentDebt = totalPenalties - totalPayments;
 
-    const displayName = getDisplayName(user);
+  let message = `📊 <b>Statistics for ${escapeHtml(getDisplayName(user))}</b>\n\n`;
+  message += `🔥 <b>Streak:</b> ${current} day${current === 1 ? '' : 's'} (best: ${longest})\n`;
+  message += `📅 <b>This month:</b> ${thisMonth}/${today.getUTCDate()} days\n`;
+  message += `✅ <b>Total Activities:</b> ${dates.length} (${completion}% of days since joining)\n`;
+  message += `💸 <b>Total Penalties:</b> ${totalPenalties} TJS\n`;
+  message += `💰 <b>Total Payments:</b> ${totalPayments} TJS\n`;
+  message += `\n`;
 
-    let message = `📊 <b>Statistics for ${escapeHtml(displayName)}</b>\n\n`;
-    message += `✅ <b>Total Activities:</b> ${activityCount}\n`;
-    message += `💸 <b>Total Penalties:</b> ${totalPenalties} TJS\n`;
-    message += `💰 <b>Total Payments:</b> ${totalPayments} TJS\n`;
-    message += `\n`;
-
-    if (currentDebt > 0) {
-      message += `⚠️ <b>Current Debt:</b> ${currentDebt} TJS`;
-    } else if (currentDebt < 0) {
-      message += `✨ <b>Credit Balance:</b> ${Math.abs(currentDebt)} TJS`;
-    } else {
-      message += `✅ <b>No outstanding debt!</b>`;
-    }
-
-    await ctx.reply(message, { parse_mode: 'HTML' });
-
-    logger.debug(`Stats shown for: ${displayName}`);
-  } catch (error) {
-    logger.error('Error in /stats command:', error);
-    await ctx.reply('❌ An error occurred while fetching your statistics. Please try again.');
+  if (currentDebt > 0) {
+    message += `⚠️ <b>Current Debt:</b> ${currentDebt} TJS`;
+  } else if (currentDebt < 0) {
+    message += `✨ <b>Credit Balance:</b> ${Math.abs(currentDebt)} TJS`;
+  } else {
+    message += `✅ <b>No outstanding debt!</b>`;
   }
-}
 
-/**
- * Escape HTML special characters
- */
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
+  if (!user.active) {
+    message += `\n🚪 Not taking part right now (/join to come back)`;
+  } else if (user.pausedUntil && user.pausedUntil >= today) {
+    message += `\n⏸ Paused until ${formatDate(user.pausedUntil)}`;
+  }
+
+  await ctx.reply(message, { parse_mode: 'HTML' });
+});

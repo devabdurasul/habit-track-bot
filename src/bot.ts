@@ -4,16 +4,30 @@
  * A Telegram group bot for daily habit/activity tracking.
  * Features:
  * - Daily activity logging with /done
- * - Penalty payments with /pay
- * - Statistics with /stats
- * - Automated daily reports at 23:59:30
+ * - /join, /leave, /pause for who is tracked and when
+ * - Penalty payments with /pay, group board with /debts
+ * - Streaks and statistics with /stats
+ * - Midnight reports, Sunday summaries and evening reminders
  */
 
 import 'dotenv/config';
 import { Bot, GrammyError, HttpError } from 'grammy';
 import logger from './utils/logger';
 import prisma from './prisma/client';
-import { doneCommand, payCommand, statsCommand, helpCommand } from './commands';
+import {
+  doneCommand,
+  payCommand,
+  statsCommand,
+  debtsCommand,
+  settingsCommand,
+  joinCommand,
+  leaveCommand,
+  pauseCommand,
+  resumeCommand,
+  helpCommand,
+  COMMAND_MENU,
+} from './commands';
+import { deactivateUsers } from './services/userService';
 import { initDailyReportCron, sendDailyReports } from './cron';
 
 // Validate environment variables
@@ -41,23 +55,26 @@ bot.use(async (ctx, next) => {
 bot.command('done', doneCommand);
 bot.command('pay', payCommand);
 bot.command('stats', statsCommand);
+bot.command('debts', debtsCommand);
+bot.command('settings', settingsCommand);
+bot.command('join', joinCommand);
+bot.command('leave', leaveCommand);
+bot.command('pause', pauseCommand);
+bot.command('resume', resumeCommand);
 bot.command('help', helpCommand);
 bot.command('start', helpCommand); // /start shows help in groups
 
-/**
- * Handle unrecognized commands in groups
- */
-bot.on('message:text', async (ctx) => {
-  const text = ctx.message.text;
+// A photo (or other media) captioned "/done ..." counts too
+bot.on('message:caption').filter(ctx => /^\/done(@\w+)?(\s|$)/i.test(ctx.message.caption), doneCommand);
 
-  // Only respond to commands (messages starting with /)
-  if (text.startsWith('/') && ctx.chat.type !== 'private') {
-    // Unknown command - show help hint
-    await ctx.reply(
-      '❓ Unknown command. Use /help to see available commands.',
-      { reply_to_message_id: ctx.message.message_id }
-    );
-  }
+/**
+ * Someone who leaves the Telegram group stops being tracked.
+ * If the bot itself is removed, everyone in that group does.
+ */
+bot.on('message:left_chat_member', async (ctx) => {
+  const left = ctx.message.left_chat_member;
+  const result = await deactivateUsers(BigInt(ctx.chat.id), left.id === ctx.me.id ? undefined : BigInt(left.id));
+  logger.info(`Left chat ${ctx.chat.id}: ${left.first_name}, ${result.count} member(s) no longer tracked`);
 });
 
 /**
@@ -118,7 +135,12 @@ async function main() {
     logger.info('✅ Cron jobs initialized');
 
     // Catch up reports for days the bot was down at report time
-    await sendDailyReports(bot, false);
+    await sendDailyReports(bot);
+
+    // The command menu is a nicety: don't fail startup over it
+    await bot.api
+      .setMyCommands(COMMAND_MENU, { scope: { type: 'all_group_chats' } })
+      .catch(e => logger.warn('Could not set the command menu:', e));
 
     // Start the bot
     logger.info('🚀 Starting Habit Track Bot...');

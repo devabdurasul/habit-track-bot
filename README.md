@@ -4,11 +4,14 @@ A Telegram group bot for daily habit/activity tracking with penalties for missed
 
 ## Features
 
-- ✅ **Daily Activity Logging** - Track your daily sports/activities with `/done`
-- 💰 **Penalty System** - Automatic 10 TJS penalty for missed days
-- 💳 **Payment Tracking** - Pay penalties with `/pay`
-- 📊 **Statistics** - View your stats with `/stats`
-- 📅 **Daily Reports** - Automated reports at 23:59:30 every day
+- ✅ **Daily Activity Logging** - `/done`, as text or as a photo caption
+- 🙋 **Join, Pause, Leave** - `/join`, `/pause 5` for holidays or illness, `/leave`
+- 💰 **Penalty System** - automatic penalty for missed days (default 10 TJS)
+- 💳 **Payments** - `/pay` on the payer's word, group board with `/debts`
+- 📊 **Statistics** - streaks, completion and balance with `/stats`
+- ⏰ **Evening Reminder** - tags everyone who hasn't logged yet (21:00)
+- 📅 **Daily Reports** - at midnight for the day that just ended, with a leaderboard on Sundays
+- ⚙️ **Per-group Settings** - penalty, timezone and day number with `/settings`
 
 ## Tech Stack
 
@@ -64,9 +67,15 @@ npm start
 
 | Command | Description | Example |
 |---------|-------------|---------|
-| `/done <activity>` | Log your daily activity | `/done push ups 10` |
-| `/pay <amount>` | Pay penalty debt | `/pay 50` |
-| `/stats` | View your statistics | `/stats` |
+| `/done <activity>` | Log your daily activity (joins you if needed) | `/done push ups 10` |
+| `/stats` | Your streak, completion and balance | `/stats` |
+| `/debts` | Who owes what in the group | `/debts` |
+| `/pay <amount>` | Record a penalty payment | `/pay 50` |
+| `/join` | Start taking part | `/join` |
+| `/pause <days>` | No penalties for N days, starting today | `/pause 5` |
+| `/resume` | End a pause early | `/resume` |
+| `/leave` | Stop taking part | `/leave` |
+| `/settings` | Show settings; admins can change them | `/settings penalty 15` |
 | `/help` | Show help message | `/help` |
 
 ## Project Structure
@@ -74,23 +83,12 @@ npm start
 ```
 src/
 ├── bot.ts              # Entry point
-├── commands/           # Command handlers
-│   ├── done.ts
-│   ├── pay.ts
-│   ├── stats.ts
-│   └── help.ts
+├── commands/           # Command handlers (context.ts holds the shared plumbing)
 ├── services/           # Business logic
-│   ├── groupService.ts
-│   ├── userService.ts
-│   ├── activityService.ts
-│   ├── penaltyService.ts
-│   └── reportService.ts
-├── cron/               # Scheduled jobs
-│   └── dailyReport.ts
+├── cron/               # Hourly job: reports, summaries, reminders
 ├── prisma/             # Database client
-│   └── client.ts
-└── utils/              # Utilities
-    └── logger.ts
+├── utils/              # Dates, HTML escaping, logger
+└── report.check.ts     # Self-check (npm test, needs a test database)
 ```
 
 ## Database Schema
@@ -108,11 +106,11 @@ src/
 
 📅 Date: DD.MM.YYYY | #DAY1
 
-Active today:
+Active:
 ✅ @username1: push ups 10
 ✅ @username2: ping-pong
 
-Missed today:
+Missed:
 ❌ @username3: -10 TJS
 ❌ @username4: -10 TJS
 ```
@@ -120,10 +118,21 @@ Missed today:
 ## Rules
 
 1. Bot works **only in group chats**
-2. One activity per user per day (can update with new `/done`)
-3. Daily report sent at **23:59:30** (Asia/Dushanbe timezone)
-4. Missing a day = **10 TJS penalty**
-5. Penalties accumulate until paid
+2. You take part once you send `/join` or your first `/done`; `/leave` stops it, and so does leaving the Telegram group
+3. One activity per user per day (can update with new `/done`)
+4. The report for a day is sent at **00:00** (group timezone), right after the day ends
+5. Missing a day = **penalty** (default 10 TJS), unless you are paused
+6. Penalties accumulate until paid; payments are recorded on the payer's word
+7. If the bot was down for a whole day, nobody is penalised for that day
+
+## Testing
+
+```bash
+DATABASE_URL=postgresql://.../habit_test npx prisma db push
+DATABASE_URL=postgresql://.../habit_test npm test
+```
+
+The self-check wipes the database it runs on, so it refuses any `DATABASE_URL` without "test" in it.
 
 ## License
 
