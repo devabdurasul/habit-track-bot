@@ -36,6 +36,13 @@ async function main() {
   assert.equal(await generateDailyReport(group.id, d1), null);
   assert.equal(await prisma.penalty.count(), 1);
 
+  // Two runs at the same moment: only one issues penalties
+  await prisma.penalty.deleteMany();
+  await prisma.group.update({ where: { id: group.id }, data: { lastReportDate: null } });
+  const both = await Promise.all([generateDailyReport(group.id, d1), generateDailyReport(group.id, d1)]);
+  assert.equal(both.filter(Boolean).length, 1);
+  assert.equal(await prisma.penalty.count(), 1);
+
   // Caught-up day with no activity at all: bot was down, nobody penalised
   assert.equal(await generateDailyReport(group.id, d2, true), null);
   assert.equal(await prisma.penalty.count(), 1);

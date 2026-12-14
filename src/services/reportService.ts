@@ -76,18 +76,32 @@ export async function generateDailyReport(
     const activityByUser = new Map(activities.map(a => [a.userId, a.activityText]));
     const missed = users.filter(u => !activityByUser.has(u.id));
 
-    // Penalties and the "reported" mark go in together, so a re-run can't penalise twice
-    await prisma.$transaction([
-      prisma.penalty.createMany({
+    // Claim the day and issue its penalties in one transaction. The claim is a
+    // conditional update, so of two runs at the same moment only one wins.
+    const claimed = await prisma.$transaction(async tx => {
+      const { count } = await tx.group.updateMany({
+        where: { id: groupId, OR: [{ lastReportDate: null }, { lastReportDate: { lt: date } }] },
+        data: { lastReportDate: date },
+      });
+
+      if (count === 0) return false;
+
+      await tx.penalty.createMany({
         data: missed.map(u => ({
           userId: u.id,
           amount: penaltyAmount,
           date,
           reason: 'Missed daily activity',
         })),
-      }),
-      prisma.group.update({ where: { id: groupId }, data: { lastReportDate: date } }),
-    ]);
+      });
+
+      return true;
+    });
+
+    if (!claimed) {
+      logger.info(`Group ${groupId} already reported for ${date.toISOString().slice(0, 10)}, skipping`);
+      return null;
+    }
 
     return {
       groupName: group.name,
