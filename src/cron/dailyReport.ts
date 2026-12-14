@@ -1,106 +1,114 @@
 /**
- * Daily Report Cron Job
- * Runs at 23:59:30 every day to generate and send daily reports
+ * Hourly job: daily reports, weekly summaries and evening reminders.
+ *
+ * It runs every hour so each group follows its own timezone: a group's
+ * report for a day goes out in the first run after that day ends
+ * (00:00 its time), and its reminder at REMINDER_HOUR its time.
  */
 
 import cron from 'node-cron';
 import { Bot } from 'grammy';
 import logger from '../utils/logger';
+import prisma from '../prisma/client';
 import { getAllGroups } from '../services/groupService';
-import { generateDailyReport, formatReportMessage } from '../services/reportService';
-import { addDays, getTodayDate } from '../utils/dates';
+import {
+  generateDailyReport,
+  formatReportMessage,
+  formatWeeklySummary,
+  getUsersToRemind,
+} from '../services/reportService';
+import { addDays, dateInTz, getTodayDate, hourInTz, isoDate } from '../utils/dates';
+import { escapeHtml } from '../utils/html';
 
-/**
- * Initialize the daily report cron job
- * @param bot - The grammy bot instance
- */
+const PROCESS_START = new Date();
+const REMINDER_HOUR = Number(process.env.REMINDER_HOUR ?? 21);
+
 export function initDailyReportCron(bot: Bot) {
-  // Schedule: 23:59:30 every day
   // Cron format: second minute hour day-of-month month day-of-week
-  const cronExpression = '30 59 23 * * *';
-
-  cron.schedule(cronExpression, async () => {
-    logger.info('🕐 Starting daily report generation...');
+  cron.schedule('0 0 * * * *', async () => {
     await sendDailyReports(bot);
-  }, {
-    timezone: process.env.DEFAULT_TIMEZONE || 'Asia/Dushanbe',
+    await sendReminders(bot);
   });
 
-  logger.info(`📅 Daily report cron scheduled at 23:59:30 (${process.env.DEFAULT_TIMEZONE || 'Asia/Dushanbe'})`);
+  logger.info(`📅 Hourly job scheduled (reports at 00:00, reminders at ${REMINDER_HOUR}:00, group time)`);
 }
 
 /**
- * Generate and send reports to all active groups.
- * Each group gets a report for every day since its last one, so a day
- * the bot missed (down at 23:59) is caught up. On startup pass
- * includeToday = false: today isn't over yet.
+ * Send every group a report for each finished day since its last one,
+ * so a day the bot missed is caught up. Safe to run at any time.
  */
-export async function sendDailyReports(bot: Bot, includeToday = true) {
+export async function sendDailyReports(bot: Bot) {
   try {
-    const groups = await getAllGroups();
-    const today = getTodayDate();
-    const lastDay = includeToday ? today : addDays(today, -1);
+    for (const group of await getAllGroups()) {
+      try {
+        const yesterday = addDays(getTodayDate(group.timezone), -1);
 
-    for (const group of groups) {
-      // A group that has never been reported starts from today
-      let date = group.lastReportDate ? addDays(group.lastReportDate, 1) : today;
+        // First run for this group: start counting from today
+        if (!group.lastReportDate) {
+          await prisma.group.update({ where: { id: group.id }, data: { lastReportDate: yesterday } });
+          continue;
+        }
 
-      for (; date <= lastDay; date = addDays(date, 1)) {
-        try {
-          // Past days with no activity at all are skipped, not penalised
-          const reportData = await generateDailyReport(group.id, date, date < today);
+        for (let date = addDays(group.lastReportDate, 1); date <= yesterday; date = addDays(date, 1)) {
+          // If the bot only started after that day ended and nobody logged
+          // anything, it was down all day: nobody is penalised
+          const botWasDown = dateInTz(PROCESS_START, group.timezone) > date;
+          const reportData = await generateDailyReport(group.id, date, botWasDown);
 
           if (!reportData) continue;
 
-          await bot.api.sendMessage(group.telegramId.toString(), formatReportMessage(reportData), {
-            parse_mode: 'HTML',
-          });
+          const chatId = group.telegramId.toString();
+          await bot.api.sendMessage(chatId, formatReportMessage(reportData), { parse_mode: 'HTML' });
 
-          logger.info(`✅ Report for ${date.toISOString().slice(0, 10)} sent to group: ${group.name}`);
-        } catch (groupError) {
-          // Log error but continue with other days and groups
-          logger.error(`Failed to send report to group ${group.name}:`, groupError);
+          // Sunday's report is followed by the week's leaderboard
+          const summary = date.getUTCDay() === 0 ? await formatWeeklySummary(group.id, date) : null;
+          if (summary) {
+            await bot.api.sendMessage(chatId, summary, { parse_mode: 'HTML' });
+          }
+
+          logger.info(`✅ Report for ${isoDate(date)} sent to group: ${group.name}`);
         }
+      } catch (groupError) {
+        // Log error but continue with other groups
+        logger.error(`Failed to send report to group ${group.name}:`, groupError);
       }
     }
-
-    logger.info('📊 Daily report generation completed');
   } catch (error) {
-    logger.error('Error in daily report cron:', error);
+    logger.error('Error in daily report job:', error);
   }
 }
 
 /**
- * Manually trigger daily report for a specific group
- * Useful for testing or manual report generation
+ * At REMINDER_HOUR in each group's timezone, tag members who haven't logged yet
  */
-export async function sendReportToGroup(bot: Bot, telegramGroupId: bigint) {
+export async function sendReminders(bot: Bot) {
   try {
-    const groups = await getAllGroups();
-    const group = groups.find(g => g.telegramId === telegramGroupId);
+    for (const group of await getAllGroups()) {
+      try {
+        if (hourInTz(group.timezone) !== REMINDER_HOUR) continue;
 
-    if (!group) {
-      logger.error(`Group not found: ${telegramGroupId}`);
-      return false;
+        const users = await getUsersToRemind(group);
+
+        if (users.length === 0) continue;
+
+        // People without a username can only be tagged by a link to their id
+        const mentions = users.map(u =>
+          u.username ? `@${u.username}` : `<a href="tg://user?id=${u.telegramId}">${escapeHtml(u.firstName)}</a>`
+        );
+
+        await bot.api.sendMessage(
+          group.telegramId.toString(),
+          `⏰ <b>${24 - REMINDER_HOUR}h left today.</b> Not logged yet:\n${mentions.join(', ')}\n\n` +
+            `Log with /done &lt;activity&gt;, or /pause if you're away.`,
+          { parse_mode: 'HTML' }
+        );
+
+        logger.info(`⏰ Reminder sent to group: ${group.name} (${users.length})`);
+      } catch (groupError) {
+        logger.error(`Failed to send reminder to group ${group.name}:`, groupError);
+      }
     }
-
-    const reportData = await generateDailyReport(group.id);
-
-    if (!reportData) {
-      logger.error(`Could not generate report for group ${group.name}`);
-      return false;
-    }
-
-    const message = formatReportMessage(reportData);
-
-    await bot.api.sendMessage(group.telegramId.toString(), message, {
-      parse_mode: 'HTML',
-    });
-
-    logger.info(`Manual report sent to group: ${group.name}`);
-    return true;
   } catch (error) {
-    logger.error('Error sending manual report:', error);
-    return false;
+    logger.error('Error in reminder job:', error);
   }
 }

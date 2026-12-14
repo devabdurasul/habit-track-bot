@@ -19,6 +19,8 @@ model Group {
   createdAt   DateTime @default(now()) @map("created_at")
   startDate   DateTime @default(now()) @map("start_date") // Day 1 for the group
   lastReportDate DateTime? @map("last_report_date") @db.Date // Last day a report ran (and penalties were issued)
+  penaltyAmount  Decimal?  @map("penalty_amount") @db.Decimal(10, 2) // Per-group penalty; null = PENALTY_AMOUNT
+  dayOffset      Int?      @map("day_offset") // Day number of startDate; null = START_DAY_OFFSET
 
   // Relations
   users        User[]
@@ -36,6 +38,8 @@ model User {
   lastName     String?  @map("last_name") // Last name (optional)
   groupId      Int      @map("group_id")
   joinedAt     DateTime @default(now()) @map("joined_at")
+  active       Boolean  @default(true) // false after /leave or leaving the Telegram group
+  pausedUntil  DateTime? @map("paused_until") @db.Date // Last day of a /pause (inclusive)
 
   // Relations
   group        Group        @relation(fields: [groupId], references: [id], onDelete: Cascade)
