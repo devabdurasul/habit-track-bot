@@ -5,6 +5,7 @@
 
 import prisma from '../prisma/client';
 import logger from '../utils/logger';
+import { dateInTz, daysBetween, getTodayDate } from '../utils/dates';
 
 export interface GroupData {
   telegramId: bigint;
@@ -55,22 +56,12 @@ export async function getAllGroups() {
 }
 
 /**
- * Calculate day number for a group (days since start)
+ * Calculate day number for a group on a given date (days since start)
  */
-export function calculateDayNumber(startDate: Date): number {
-  const now = new Date();
-  const start = new Date(startDate);
-
-  // Reset time components to compare dates only
-  now.setHours(0, 0, 0, 0);
-  start.setHours(0, 0, 0, 0);
-
-  const diffTime = now.getTime() - start.getTime();
-  const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-
+export function calculateDayNumber(startDate: Date, date: Date = getTodayDate()): number {
   // If START_DAY_OFFSET is set, use it as the starting day number
   // e.g., if START_DAY_OFFSET=506 and group was created today, today is day 506
   const startDayOffset = parseInt(process.env.START_DAY_OFFSET || '1', 10);
 
-  return diffDays + startDayOffset;
+  return daysBetween(dateInTz(startDate), date) + startDayOffset;
 }

@@ -35,7 +35,7 @@ export async function payCommand(ctx: Context) {
     }
 
     // Parse amount
-    const amount = parseFloat(amountStr);
+    const amount = /^\d+([.,]\d{1,2})?$/.test(amountStr) ? Number(amountStr.replace(',', '.')) : NaN;
 
     if (isNaN(amount) || amount <= 0) {
       await ctx.reply('❌ Please enter a valid positive amount.');

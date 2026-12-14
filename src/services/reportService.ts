@@ -5,9 +5,10 @@
 
 import prisma from '../prisma/client';
 import logger from '../utils/logger';
-import { getActivitiesByDate, getTodayDate } from './activityService';
+import { getActivitiesByDate } from './activityService';
+import { dateInTz, getTodayDate } from '../utils/dates';
 import { getUsersByGroupId, getDisplayName } from './userService';
-import { addPenalty, getPenaltyAmount } from './penaltyService';
+import { getPenaltyAmount } from './penaltyService';
 import { calculateDayNumber } from './groupService';
 
 interface ReportData {
@@ -25,10 +26,20 @@ interface ReportData {
 }
 
 /**
- * Generate daily report data for a group
- * Also issues penalties to users who missed their activity
+ * Generate report data for a group for one day (today by default).
+ * Also issues penalties to users who missed their activity.
+ *
+ * Returns null when there is nothing to report: the day was already
+ * reported (so penalties are never issued twice), the group had no
+ * members that day, or `skipIfIdle` is set and nobody logged anything
+ * (a caught-up day with no activity at all means the bot was down, and
+ * nobody could have logged).
  */
-export async function generateDailyReport(groupId: number): Promise<ReportData | null> {
+export async function generateDailyReport(
+  groupId: number,
+  date: Date = getTodayDate(),
+  skipIfIdle = false
+): Promise<ReportData | null> {
   try {
     // Get the group
     const group = await prisma.group.findUnique({
@@ -40,53 +51,52 @@ export async function generateDailyReport(groupId: number): Promise<ReportData |
       return null;
     }
 
-    const today = getTodayDate();
+    if (group.lastReportDate && group.lastReportDate >= date) {
+      logger.info(`Group ${groupId} already reported for ${date.toISOString().slice(0, 10)}, skipping`);
+      return null;
+    }
+
     const penaltyAmount = getPenaltyAmount();
 
-    // Get all users in the group
-    const users = await getUsersByGroupId(groupId);
+    // Users who had already joined by that day
+    const users = (await getUsersByGroupId(groupId)).filter(u => dateInTz(u.joinedAt) <= date);
 
     if (users.length === 0) {
       logger.info(`No users in group ${groupId}, skipping report`);
       return null;
     }
 
-    // Get today's activities
-    const activities = await getActivitiesByDate(groupId, today);
-    const activeUserIds = new Set(activities.map(a => a.userId));
+    const activities = await getActivitiesByDate(groupId, date);
 
-    const activeUsers: ReportData['activeUsers'] = [];
-    const missedUsers: ReportData['missedUsers'] = [];
-
-    // Process each user
-    for (const user of users) {
-      const displayName = getDisplayName(user);
-
-      if (activeUserIds.has(user.id)) {
-        // User was active - find their activity
-        const activity = activities.find(a => a.userId === user.id);
-        activeUsers.push({
-          displayName,
-          activityText: activity?.activityText || 'Activity logged',
-        });
-      } else {
-        // User missed today - add penalty
-        await addPenalty(user.id, penaltyAmount, 'Missed daily activity');
-        missedUsers.push({
-          displayName,
-          penalty: penaltyAmount,
-        });
-      }
+    if (skipIfIdle && activities.length === 0) {
+      logger.info(`No activity in group ${groupId} on ${date.toISOString().slice(0, 10)}, not penalising`);
+      return null;
     }
 
-    const dayNumber = calculateDayNumber(group.startDate);
+    const activityByUser = new Map(activities.map(a => [a.userId, a.activityText]));
+    const missed = users.filter(u => !activityByUser.has(u.id));
+
+    // Penalties and the "reported" mark go in together, so a re-run can't penalise twice
+    await prisma.$transaction([
+      prisma.penalty.createMany({
+        data: missed.map(u => ({
+          userId: u.id,
+          amount: penaltyAmount,
+          date,
+          reason: 'Missed daily activity',
+        })),
+      }),
+      prisma.group.update({ where: { id: groupId }, data: { lastReportDate: date } }),
+    ]);
 
     return {
       groupName: group.name,
-      date: today,
-      dayNumber,
-      activeUsers,
-      missedUsers,
+      date,
+      dayNumber: calculateDayNumber(group.startDate, date),
+      activeUsers: users
+        .filter(u => activityByUser.has(u.id))
+        .map(u => ({ displayName: getDisplayName(u), activityText: activityByUser.get(u.id)! })),
+      missedUsers: missed.map(u => ({ displayName: getDisplayName(u), penalty: penaltyAmount })),
     };
   } catch (error) {
     logger.error('Error generating daily report:', error);
@@ -102,6 +112,7 @@ export function formatReportMessage(data: ReportData): string {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
+    timeZone: 'UTC', // the date is stored as UTC midnight
   });
 
   let message = `📊 <b>Daily Sport Report for ${escapeHtml(data.groupName)} - Habit Builder</b>\n\n`;

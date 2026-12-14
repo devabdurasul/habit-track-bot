@@ -14,7 +14,7 @@ import { Bot, GrammyError, HttpError } from 'grammy';
 import logger from './utils/logger';
 import prisma from './prisma/client';
 import { doneCommand, payCommand, statsCommand, helpCommand } from './commands';
-import { initDailyReportCron } from './cron';
+import { initDailyReportCron, sendDailyReports } from './cron';
 
 // Validate environment variables
 if (!process.env.BOT_TOKEN) {
@@ -116,6 +116,9 @@ async function main() {
     // Initialize cron jobs
     initDailyReportCron(bot);
     logger.info('✅ Cron jobs initialized');
+
+    // Catch up reports for days the bot was down at report time
+    await sendDailyReports(bot, false);
 
     // Start the bot
     logger.info('🚀 Starting Habit Track Bot...');

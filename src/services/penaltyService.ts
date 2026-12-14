@@ -9,42 +9,6 @@ import logger from '../utils/logger';
 const PENALTY_AMOUNT = Number(process.env.PENALTY_AMOUNT) || 10;
 
 /**
- * Get today's date at midnight
- */
-function getTodayDate(): Date {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-}
-
-/**
- * Add a penalty to a user
- */
-export async function addPenalty(
-  userId: number,
-  amount: number = PENALTY_AMOUNT,
-  reason?: string
-) {
-  const today = getTodayDate();
-
-  try {
-    const penalty = await prisma.penalty.create({
-      data: {
-        userId,
-        amount,
-        date: today,
-        reason: reason || 'Missed daily activity',
-      },
-    });
-
-    logger.info(`Penalty of ${amount} TJS added to user ${userId}`);
-    return penalty;
-  } catch (error) {
-    logger.error('Error adding penalty:', error);
-    throw error;
-  }
-}
-
-/**
  * Record a payment from a user
  */
 export async function recordPayment(userId: number, amount: number) {
